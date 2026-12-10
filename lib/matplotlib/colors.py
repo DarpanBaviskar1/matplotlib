@@ -2598,14 +2598,21 @@ class Normalize(Norm):
         A = np.asanyarray(A)
 
         if isinstance(A, np.ma.MaskedArray):
-            # we need to make the distinction between an array, False, np.bool_(False)
-            if A.mask is False or not A.mask.shape:
+            # Use np.ma.is_masked to correctly handle all masked array cases,
+            # including zero-dimensional masked arrays with mask=True.
+            if np.ma.is_masked(A):
+                A = A.compressed()
+            else:
                 A = A.data
 
-        if self.vmin is None and A.size:
-            self.vmin = A.min()
-        if self.vmax is None and A.size:
-            self.vmax = A.max()
+        # Filter out NaN and infinity for autoscaling limits
+        if A.size:
+            A_finite = A[np.isfinite(A)]
+            if A_finite.size:
+                if self.vmin is None:
+                    self.vmin = A_finite.min()
+                if self.vmax is None:
+                    self.vmax = A_finite.max()
 
     def scaled(self):
         # docstring inherited
@@ -2777,8 +2784,19 @@ class CenteredNorm(Normalize):
         Set *halfrange* to ``max(abs(A-vcenter))``, then set *vmin* and *vmax*.
         """
         A = np.asanyarray(A)
-        self.halfrange = max(self._vcenter-A.min(),
-                             A.max()-self._vcenter)
+        # For masked arrays, use only unmasked values (like Normalize.autoscale_None)
+        if isinstance(A, np.ma.MaskedArray):
+            # Use np.ma.is_masked to correctly handle all masked array cases,
+            # including zero-dimensional masked arrays with mask=True.
+            if np.ma.is_masked(A):
+                A = A.compressed()
+            else:
+                A = A.data
+        # Filter out NaN and infinity for autoscaling limits
+        A_finite = A[np.isfinite(A)]
+        if A_finite.size:
+            self.halfrange = max(self._vcenter - A_finite.min(),
+                                 A_finite.max() - self._vcenter)
 
     def autoscale_None(self, A):
         """Set *vmin* and *vmax*."""

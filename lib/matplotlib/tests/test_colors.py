@@ -696,6 +696,211 @@ def test_TwoSlopeNorm_scaleout_center_max():
     assert norm.vmin == -5
 
 
+def test_Normalize_autoscale_None_nan():
+    # NaN should be ignored for autoscaling limits
+    norm = mcolors.Normalize()
+    norm.autoscale_None([1, 2, np.nan, 4])
+    assert norm.vmin == 1
+    assert norm.vmax == 4
+    # Normalize doesn't auto-mask NaN in output; only preserves input mask
+    result = norm([1, 2, np.nan, 4])
+    assert np.isnan(result[2])
+    assert result[0] == 0
+    assert result[3] == 1
+
+
+def test_Normalize_autoscale_None_inf():
+    # Inf should be ignored for autoscaling limits
+    norm = mcolors.Normalize()
+    norm.autoscale_None([1, 2, np.inf, 4])
+    assert norm.vmin == 1
+    assert norm.vmax == 4
+    result = norm([1, 2, np.inf, 4])
+    assert np.isinf(result[2])
+
+    norm = mcolors.Normalize()
+    norm.autoscale_None([-np.inf, 1, 2, 4])
+    assert norm.vmin == 1
+    assert norm.vmax == 4
+    result = norm([-np.inf, 1, 2, 4])
+    assert np.isinf(result[0])
+
+
+def test_Normalize_autoscale_None_all_invalid():
+    # All-invalid should leave limits unchanged
+    norm = mcolors.Normalize()
+    norm.autoscale_None([np.nan, np.inf, -np.inf])
+    assert norm.vmin is None
+    assert norm.vmax is None
+
+
+def test_Normalize_autoscale_None_empty():
+    # Empty array should leave limits unchanged
+    norm = mcolors.Normalize()
+    norm.autoscale_None([])
+    assert norm.vmin is None
+    assert norm.vmax is None
+
+
+def test_Normalize_autoscale_None_masked_invalid():
+    # Masked array with invalid values should use masked min/max for autoscaling
+    # Output preserves input mask (Normalize doesn't auto-mask unmasked NaN)
+    data = np.ma.array([1, 2, np.nan, 4], mask=[False, False, False, True])
+    norm = mcolors.Normalize()
+    norm.autoscale_None(data)
+    assert norm.vmin == 1
+    assert norm.vmax == 2  # masked value excluded
+    result = norm(data)
+    # Output preserves input mask: only position 3 is masked
+    assert result.mask.tolist() == [False, False, False, True]
+
+
+def test_Normalize_autoscale_None_partial_limits():
+    # Partially specified limits should keep set value, autoscale other from finite
+    norm = mcolors.Normalize(vmin=0)
+    norm.autoscale_None([1, 2, np.nan, 4])
+    assert norm.vmin == 0
+    assert norm.vmax == 4
+
+    norm = mcolors.Normalize(vmax=5)
+    norm.autoscale_None([1, 2, np.nan, 4])
+    assert norm.vmin == 1
+    assert norm.vmax == 5
+
+
+def test_CenteredNorm_autoscale_nan():
+    # CenteredNorm should ignore NaN/inf in autoscale
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale([1, 2, np.nan, 4])
+    assert norm.vmin == -4
+    assert norm.vmax == 4
+    assert norm.halfrange == 4
+
+
+def test_CenteredNorm_autoscale_none_all_invalid():
+    # CenteredNorm all-invalid should leave limits unchanged
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale_None([np.nan, np.inf, -np.inf])
+    assert norm.vmin is None
+    assert norm.vmax is None
+    assert norm.halfrange is None
+
+
+def test_CenteredNorm_autoscale_partially_masked():
+    # Partially masked outlier should be excluded from halfrange computation
+    data = np.ma.array([10, 20, 300, 40], mask=[False, False, True, False])
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale(data)
+    # Unmasked values: [10, 20, 40], max distance from 0 is 40
+    assert norm.halfrange == 40
+    assert norm.vmin == -40
+    assert norm.vmax == 40
+
+
+def test_CenteredNorm_autoscale_fully_masked():
+    # Fully masked array should not change existing halfrange
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale([1, 2, 3, 4])  # halfrange = 4
+    norm.autoscale(np.ma.array([1, 2, 3, 4], mask=[True, True, True, True]))
+    assert norm.halfrange == 4  # Preserved
+    assert norm.vmin == -4
+    assert norm.vmax == 4
+
+
+def test_CenteredNorm_autoscale_inf():
+    # Infinity should be ignored in autoscale
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale([1, 2, np.inf, 4])
+    assert norm.halfrange == 4
+
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale([-np.inf, 1, 2, 4])
+    assert norm.halfrange == 4
+
+
+def test_CenteredNorm_autoscale_none_inf():
+    # autoscale_None should ignore infinity when halfrange is None
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale_None([1, 2, np.inf, 4])
+    assert norm.halfrange == 4
+
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale_None([-np.inf, 1, 2, 4])
+    assert norm.halfrange == 4
+
+
+def test_CenteredNorm_autoscale_explicit_halfrange():
+    # Explicit halfrange should be recalculated by explicit autoscale() call
+    norm = mcolors.CenteredNorm(vcenter=0, halfrange=5)
+    assert norm.halfrange == 5
+    norm.autoscale([1, 2, 3, 4])  # Explicit call should recompute
+    assert norm.halfrange == 4
+
+
+def test_TwoSlopeNorm_autoscale_none_nan():
+    # TwoSlopeNorm should ignore NaN via Normalize fix
+    norm = mcolors.TwoSlopeNorm(vcenter=0)
+    norm.autoscale_None([1, 2, np.nan, 4])
+    assert norm.vmin == -4
+    assert norm.vmax == 4
+
+
+def test_PowerNorm_autoscale_none_nan():
+    # PowerNorm should ignore NaN via Normalize fix
+    norm = mcolors.PowerNorm(1)
+    norm.autoscale_None([1, 2, np.nan, 4])
+    assert norm.vmin == 1
+    assert norm.vmax == 4
+
+
+def test_Normalize_autoscale_None_scalar_masked():
+    # Scalar masked array should not set limits
+    norm = mcolors.Normalize()
+    scalar_masked = np.ma.array(5.0, mask=True)
+    norm.autoscale_None(scalar_masked)
+    assert norm.vmin is None
+    assert norm.vmax is None
+
+
+def test_Normalize_autoscale_None_scalar_unmasked():
+    # Scalar unmasked array should set limits
+    norm = mcolors.Normalize()
+    scalar_unmasked = np.ma.array(5.0, mask=False)
+    norm.autoscale_None(scalar_unmasked)
+    assert norm.vmin == 5.0
+    assert norm.vmax == 5.0
+
+
+def test_CenteredNorm_autoscale_scalar_masked():
+    # Scalar masked array should not set halfrange
+    norm = mcolors.CenteredNorm(vcenter=0)
+    norm.autoscale([1, 2, 3, 4])  # Initialize with valid data
+    assert norm.halfrange == 4.0
+    scalar_masked = np.ma.array(5.0, mask=True)
+    norm.autoscale(scalar_masked)
+    assert norm.halfrange == 4.0  # Preserved
+
+
+def test_CenteredNorm_autoscale_scalar_unmasked():
+    # Scalar unmasked array should set halfrange
+    norm = mcolors.CenteredNorm(vcenter=0)
+    scalar_unmasked = np.ma.array(5.0, mask=False)
+    norm.autoscale(scalar_unmasked)
+    assert norm.halfrange == 5.0
+    assert norm.vmin == -5.0
+    assert norm.vmax == 5.0
+
+
+def test_CenteredNorm_autoscale_scalar_masked_preserves_state():
+    # Scalar masked array should not create invalid limits
+    norm = mcolors.CenteredNorm(vcenter=0)
+    scalar_masked = np.ma.array(5.0, mask=True)
+    norm.autoscale(scalar_masked)
+    assert norm.halfrange is None
+    assert norm.vmin is None
+    assert norm.vmax is None
+
+
 def test_TwoSlopeNorm_Even():
     norm = mcolors.TwoSlopeNorm(vmin=-1, vcenter=0, vmax=4)
     vals = np.array([-1.0, -0.5, 0.0, 1.0, 2.0, 3.0, 4.0])
